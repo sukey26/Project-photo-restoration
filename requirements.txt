@@ -1,0 +1,8 @@
+numpy
+pillow
+opencv-python-headless
+streamlit
+
+# 可选：超分功能（super_resolution）需要，并且需要 RRDB_PSNR_x4.pth
+# torch
+# torchvision

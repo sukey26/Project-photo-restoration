@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 运行产物与测试照片（避免把私人照片传到仓库）
+outputs/
+samples/
+
+# 模型权重（按文档写明下载方式，不提交大文件）
+weights/
+*.pth
+
+# 系统文件
+.DS_Store
+Thumbs.db
