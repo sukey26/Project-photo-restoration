@@ -3,11 +3,16 @@ import hashlib
 
 import streamlit as st
 from core.pipeline import run_pipeline
-from modules import preprocess
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 from io import BytesIO
 from pathlib import Path
+
+
+def gray_statistics(gray_image):
+    # 第 5 和第 95 百分位可以减小少量极端亮、暗像素对结果的影响。
+    p5, p95 = np.percentile(gray_image, [5, 95])
+    return gray_image.mean(), np.mean(gray_image < 60), p95 - p5
 
 
 def show_photo(container, pixels, caption, preview_id):
@@ -62,45 +67,57 @@ st.html("""
 """)
 st.title("面向效率与质量协同优化的旧照片智能修复系统")
 
-photo = st.file_uploader("上传一张旧照片", type=["jpg", "jpeg", "png"])
+photo = st.file_uploader(
+    "上传一张旧照片", type=["jpg", "jpeg", "png"], max_upload_size=10
+)
 
 if photo is None:
-    st.session_state.pop("photo_id", None)
-    st.session_state.pop("adjust_result", None)
+    for key in ("photo_id", "working_photo", "adjust_result"):
+        st.session_state.pop(key, None)
     st.info("请选择一张 JPG 或 PNG 照片")
     st.stop()
 
 photo_id = hashlib.sha256(photo.getbuffer()).hexdigest()
-if st.session_state.get("photo_id") != photo_id:
-    st.session_state["photo_id"] = photo_id
-    for key in ("adjust_result", "brightness_input", "contrast_input"):
+if st.session_state.get("photo_id") != photo_id or "working_photo" not in st.session_state:
+    for key in ("working_photo", "adjust_result", "brightness_input", "contrast_input", "denoise_input"):
         st.session_state.pop(key, None)
 
-try:
-    image = preprocess.load(photo)
-except (OSError, ValueError):
-    st.error("照片读取失败，请重新选择一张 JPG 或 PNG 照片")
-    st.stop()
+    try:
+        with Image.open(BytesIO(photo.getvalue()), formats=["JPEG", "PNG"]) as source:
+            if source.width * source.height > 12_000_000:
+                st.error("照片超过 1200 万像素，请缩小后再上传。")
+                st.stop()
+            oriented = ImageOps.exif_transpose(source)
+            original_size = oriented.size
+            rgba = oriented.convert("RGBA")
+            working = Image.new("RGB", original_size, "white")
+            working.paste(rgba, mask=rgba.getchannel("A"))
+            working.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+            st.session_state["working_photo"] = (np.array(working), original_size)
+            st.session_state["photo_id"] = photo_id
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        st.error("照片无法读取，请检查文件是否完整，并选择 JPG 或 PNG 图片。")
+        st.stop()
 
+image, original_size = st.session_state["working_photo"]
 height, width = image.shape[:2]
-show_photo(st, image, f"上传的原图 · {width} × {height} 像素", "uploaded-preview")
+show_photo(st, image, f"工作原图 · {width} × {height} 像素", "uploaded-preview")
+if original_size != (width, height):
+    st.caption(f"上传尺寸为 {original_size[0]} × {original_size[1]}，"
+               f"本次修复和下载使用 {width} × {height} 像素。")
 st.subheader("照片质量检测")
 
 # 把彩色照片转成灰度图，每个像素的亮度范围是 0～255
 gray = np.asarray(Image.fromarray(image).convert("L"))
 
 # 统计亮度低于 60 的像素占整张图的比例
-dark_ratio = np.mean(gray < 60)
+mean_gray, dark_ratio, contrast_range = gray_statistics(gray)
 st.metric("暗像素占比", f"{dark_ratio:.1%}")
 
 if dark_ratio >= 0.5:
     st.info("这张照片的暗部较多，如果希望画面更亮，可以尝试调高亮度。")
 else:
     st.write("按当前规则，暂未检测到整体偏暗。")
-
-# 用第 5 和第 95 百分位代表较暗、较亮的灰度，减少少量极端像素的影响
-p5, p95 = np.percentile(gray, [5, 95])
-contrast_range = p95 - p5
 
 st.metric("亮暗差（灰度级）", f"{contrast_range:.1f}")
 
@@ -111,33 +128,92 @@ elif contrast_range < 80:
 else:
     st.write("按当前规则，暂未检测到低对比度。")
 
-st.subheader("亮度与对比度调整")
+st.subheader("修复设置")
+mode = st.radio("修复模式", ["快速修复（CPU）", "高级修复（GPU）"], horizontal=True)
+advanced = mode == "高级修复（GPU）"
+if advanced:
+    st.info("高级模式暂不可用。GFPGAN 人脸修复和 LaMa 缺损修复将在团队 GPU 服务接入后开放。")
+use_denoise = st.checkbox("启用自动去噪", key="denoise_input",
+                          help="先检测噪声，再决定是否滤波，之后调整亮度和对比度。", disabled=advanced)
 suggested_brightness = 30 if dark_ratio >= 0.5 else 0
 suggested_contrast = 1.1 if gray.min() != gray.max() and contrast_range < 80 else 1.0
-brightness = st.slider("亮度", -50, 50, suggested_brightness, key="brightness_input")
-contrast = st.slider("对比度", 0.5, 1.5, suggested_contrast, 0.1, key="contrast_input")
+brightness = st.slider("亮度", -50, 50, suggested_brightness, key="brightness_input", disabled=advanced)
+contrast = st.slider("对比度", 0.5, 1.5, suggested_contrast, 0.1, key="contrast_input", disabled=advanced)
 
-if st.button("开始修复"):
+if st.button("开始修复", disabled=advanced) and not advanced:
+    steps = []
+    if use_denoise:
+        steps.append({"name": "denoise", "params": {"method": "auto"}})
     params = {"brightness": brightness, "contrast": contrast}
-    with st.spinner("正在调整照片…"):
-        st.session_state["adjust_result"] = run_pipeline(image, [{"name": "adjust", "params": params}])
+    steps.append({"name": "adjust", "params": params})
+    with st.spinner("正在修复照片…"):
+        st.session_state["adjust_result"] = run_pipeline(image, steps)
 
 result = st.session_state.get("adjust_result")
 if result is not None:
-    if result["success"]:
-        left, right = st.columns(2)
-        show_photo(left, image, "修复前", "before-preview")
-        show_photo(right, result["image"], "修复后", "after-preview")
-        used = result["metadata"]["steps"][-1]["metadata"]["params"]
-        st.caption(f"上次运行使用的亮度为 {used['brightness']:g}，对比度为 {used['contrast']:.1f}。")
+    st.subheader("上次 CPU 修复结果")
+    st.button("恢复原图", on_click=st.session_state.pop, args=("adjust_result", None))
+    logs = result["metadata"]["steps"]
+    completed = [step for step in logs if step["success"]]
+    label = "修复后"
+    if not result["success"]:
+        if completed:
+            label = "部分修复结果"
+            st.warning(f"修复未全部完成，已保留最后成功步骤的图像。{result['message']}")
+        else:
+            label = "原图（修复失败）"
+            st.error(result["message"])
+
+    left, right = st.columns(2)
+    show_photo(left, image, "修复前", "before-preview")
+    show_photo(right, result["image"], label, "after-preview")
+    for step in completed:
+        used = step["metadata"].get("params", {})
+        if step["name"] == "denoise":
+            descriptions = {"median": "已使用中值滤波", "nlm": "已使用非局部均值去噪",
+                            "none": "检测到的噪声较低，已跳过滤波"}
+            st.caption(f"本次自动去噪：{descriptions.get(used.get('applied'), step['message'])}。")
+        elif step["name"] == "adjust" and "brightness" in used and "contrast" in used:
+            st.caption(f"上次运行使用的亮度为 {used['brightness']:g}，对比度为 {used['contrast']:.1f}。")
+
+    with st.expander("查看本次处理记录"):
+        duration = result["metadata"].get("elapsed_ms")
+        if duration is not None:
+            st.caption(f"修复总耗时 {duration:.2f} 毫秒（从开始调度到返回图像）")
+        rows = []
+        names = {"denoise": "自动去噪", "adjust": "亮度与对比度调整"}
+        for index, step in enumerate(logs, start=1):
+            elapsed = step.get("elapsed_ms", step["metadata"].get("elapsed_ms"))
+            detail = step["message"]
+            if step["metadata"].get("params", {}).get("applied") == "none":
+                detail = "检测到的噪声较低，已跳过滤波"
+            rows.append({"顺序": index, "处理步骤": names.get(step["name"], step["name"]),
+                         "状态": "成功" if step["success"] else "失败",
+                         "耗时（毫秒）": f"{elapsed:.2f}" if elapsed is not None else "—",
+                         "说明": detail})
+        if rows:
+            st.table(rows)
+
+    if completed:
+        after_gray = np.asarray(Image.fromarray(result["image"]).convert("L"))
+        after_mean, after_dark, after_range = gray_statistics(after_gray)
+        with st.expander("查看修复前后质量对比", expanded=True):
+            st.table([
+                {"指标": "平均亮度（0～255）", "修复前": f"{mean_gray:.1f}",
+                 "当前结果": f"{after_mean:.1f}"},
+                {"指标": "暗像素占比", "修复前": f"{dark_ratio:.1%}",
+                 "当前结果": f"{after_dark:.1%}"},
+                {"指标": "亮暗差（灰度级）", "修复前": f"{contrast_range:.1f}",
+                 "当前结果": f"{after_range:.1f}"},
+            ])
+
+        suffix = "修复后" if result["success"] else "partial"
         buffer = BytesIO()
         Image.fromarray(result["image"]).save(buffer, format="PNG")
 
         st.download_button(
-            "下载修复后的照片",
+            "下载修复后的照片" if result["success"] else "下载部分修复结果",
             data=buffer.getvalue(),
-            file_name=f"{Path(photo.name).stem}_修复后.png",
+            file_name=f"{Path(photo.name).stem}_{suffix}.png",
             mime="image/png",
         )
-    else:
-        st.error(result["message"])

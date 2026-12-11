@@ -1,4 +1,5 @@
 import logging
+from time import perf_counter
 
 from core.contracts import valid_rgb
 from core.registry import REGISTRY
@@ -9,14 +10,15 @@ logger = logging.getLogger(__name__)
 def run_pipeline(image, steps):
     if not valid_rgb(image):
         raise ValueError("输入图片必须是 RGB 三通道 uint8 数组")
+    started = perf_counter()
     current = image.copy()
     logs = []
-    if not steps:
-        return {"success": False, "image": current, "message": "请先选择修复功能",
-                "metadata": {"steps": logs}}
+    ok = False
+    message = "请先选择修复功能"
 
-    for step in steps:
-        name = step["name"]
+    for step in steps or ():
+        step_started = perf_counter()
+        name = step.get("name", "") if isinstance(step, dict) else ""
         try:
             mask = step.get("mask")
             result = REGISTRY[name](current.copy(), params=step.get("params", {}),
@@ -31,8 +33,10 @@ def run_pipeline(image, steps):
             logger.exception("修复步骤失败: %s", name)
             ok, message = False, "无法执行该修复步骤，请检查模块与参数。"
             result = {"metadata": {}}
-        logs.append({"name": name, "success": ok, "message": message, "metadata": result["metadata"]})
+        logs.append({"name": name, "success": ok, "message": message, "metadata": result["metadata"],
+                     "elapsed_ms": (perf_counter() - step_started) * 1000})
         if not ok:
-            return {"success": False, "image": current, "message": message, "metadata": {"steps": logs}}
+            break
         current = result["image"].copy()
-    return {"success": True, "image": current, "message": "修复完成", "metadata": {"steps": logs}}
+    return {"success": ok, "image": current, "message": "修复完成" if ok else message,
+            "metadata": {"steps": logs, "elapsed_ms": (perf_counter() - started) * 1000}}

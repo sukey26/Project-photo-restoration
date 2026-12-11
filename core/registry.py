@@ -1,3 +1,3 @@
-from modules import adjust
+from modules import adjust, denoise
 
-REGISTRY = {"adjust": adjust.run}
+REGISTRY = {"adjust": adjust.run, "denoise": denoise.run}
