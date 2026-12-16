@@ -32,10 +32,8 @@ def run(image, params=None, mask=None):
         radius = number(params, "radius", 1, 1, 5)
         flag = cv2.INPAINT_TELEA if method == "telea" else cv2.INPAINT_NS
 
-        # mask 精细化：收缩 + 极轻微柔化
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2, 2))
-        mask_eroded = cv2.morphologyEx(selected, cv2.MORPH_ERODE, kernel)
-        mask_smooth = cv2.GaussianBlur(mask_eroded, (3, 3), 0.3)
+        # 只柔化，去掉腐蚀，保证画笔绘制区域完整生效
+        mask_smooth = cv2.GaussianBlur(selected, (3, 3), 0.3)
 
         bgr = cv2.cvtColor(image.copy(), cv2.COLOR_RGB2BGR)
         # 极轻降噪，保住老照片颗粒质感
