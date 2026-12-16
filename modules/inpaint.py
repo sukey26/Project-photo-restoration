@@ -32,19 +32,20 @@ def run(image, params=None, mask=None):
         radius = number(params, "radius", 1, 1, 5)
         flag = cv2.INPAINT_TELEA if method == "telea" else cv2.INPAINT_NS
 
-        # 只柔化，去掉腐蚀，保证画笔绘制区域完整生效
+        # 形态学闭合，填补 mask 细小缺口，再柔化边缘
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        selected = cv2.morphologyEx(selected, cv2.MORPH_CLOSE, kernel)
         mask_smooth = cv2.GaussianBlur(selected, (3, 3), 0.3)
 
         bgr = cv2.cvtColor(image.copy(), cv2.COLOR_RGB2BGR)
-        # 极轻降噪，保住老照片颗粒质感
+        # 轻度降噪，保住老照片颗粒，不磨平纹理
         bgr_pre = cv2.bilateralFilter(bgr, d=3, sigmaColor=8, sigmaSpace=8)
 
         repaired_bgr = cv2.inpaint(bgr_pre, mask_smooth, radius, flag)
         repaired_rgb = cv2.cvtColor(repaired_bgr, cv2.COLOR_BGR2RGB)
 
-        # 融合权重 0.75，优先把裂缝填上
         mask_bin = (selected > 127).astype(np.uint8)
-        alpha = 0.75
+        alpha = 0.8
         blend = cv2.addWeighted(repaired_rgb, alpha, image, 1 - alpha, 0)
 
         out = image.copy()
