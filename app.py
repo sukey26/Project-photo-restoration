@@ -3,10 +3,12 @@ import hashlib
 
 import streamlit as st
 from core.pipeline import run_pipeline
+from core.registry import gpu_unavailable_reason
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageOps
 from io import BytesIO
 from pathlib import Path
+from ui.mask_editor import render_mask_editor
 
 
 def gray_statistics(gray_image):
@@ -72,14 +74,15 @@ photo = st.file_uploader(
 )
 
 if photo is None:
-    for key in ("photo_id", "working_photo", "adjust_result"):
+    for key in ("photo_id", "working_photo", "adjust_result", "c_mask_state"):
         st.session_state.pop(key, None)
     st.info("请选择一张 JPG 或 PNG 照片")
     st.stop()
 
 photo_id = hashlib.sha256(photo.getbuffer()).hexdigest()
 if st.session_state.get("photo_id") != photo_id or "working_photo" not in st.session_state:
-    for key in ("working_photo", "adjust_result", "brightness_input", "contrast_input", "denoise_input"):
+    for key in ("working_photo", "adjust_result", "brightness_input", "contrast_input",
+                "denoise_input", "inpaint_input", "c_mask_state", "face_task_input"):
         st.session_state.pop(key, None)
 
     try:
@@ -131,30 +134,65 @@ else:
 st.subheader("修复设置")
 mode = st.radio("修复模式", ["快速修复（CPU）", "高级修复（GPU）"], horizontal=True)
 advanced = mode == "高级修复（GPU）"
+gpu_labels = {"gfpgan": "GFPGAN 人脸修复", "lama": "LaMa 缺损补全"}
+gpu_task = None
+gpu_blocked = None
+gpu_params = {"device": "cuda", "variant": "finetuned"}
+gpu_mask = None
 if advanced:
-    st.info("高级模式暂不可用。GFPGAN 人脸修复和 LaMa 缺损修复将在团队 GPU 服务接入后开放。")
+    gpu_task = st.selectbox("高级修复功能", list(gpu_labels), format_func=gpu_labels.get)
+    if min(height, width) < 8 or height * width > 1024 * 1024:
+        gpu_blocked = "请使用最短边至少 8 像素、总像素不超过 1024×1024 的工作图。"
+    else:
+        gpu_blocked = gpu_unavailable_reason(gpu_task, gpu_params)
+    if gpu_blocked:
+        st.info(gpu_blocked)
+    elif gpu_task == "lama":
+        gpu_mask = render_mask_editor(image, photo_id)
+use_inpaint = st.checkbox("局部修复划痕与污点", key="inpaint_input", disabled=advanced)
+local_repair = use_inpaint and not advanced
+mask = render_mask_editor(image, photo_id) if local_repair else None
+face_labels = {"": "关闭", "face_detect": "人脸检测", "face_enhance": "人脸局部增强"}
+face_task = st.selectbox(
+    "人脸处理", list(face_labels), format_func=face_labels.get,
+    key="face_task_input", disabled=advanced or local_repair,
+)
+if advanced or local_repair:
+    face_task = ""
+basic_disabled = advanced or local_repair or bool(face_task)
 use_denoise = st.checkbox("启用自动去噪", key="denoise_input",
-                          help="先检测噪声，再决定是否滤波，之后调整亮度和对比度。", disabled=advanced)
+                          help="先检测噪声，再决定是否滤波，之后调整亮度和对比度。", disabled=basic_disabled)
 suggested_brightness = 30 if dark_ratio >= 0.5 else 0
 suggested_contrast = 1.1 if gray.min() != gray.max() and contrast_range < 80 else 1.0
-brightness = st.slider("亮度", -50, 50, suggested_brightness, key="brightness_input", disabled=advanced)
-contrast = st.slider("对比度", 0.5, 1.5, suggested_contrast, 0.1, key="contrast_input", disabled=advanced)
+brightness = st.slider("亮度", -50, 50, suggested_brightness, key="brightness_input", disabled=basic_disabled)
+contrast = st.slider("对比度", 0.5, 1.5, suggested_contrast, 0.1, key="contrast_input", disabled=basic_disabled)
 
-if st.button("开始修复", disabled=advanced) and not advanced:
+missing_mask = (local_repair and mask is None) or (gpu_task == "lama" and gpu_mask is None)
+if st.button("开始修复", disabled=bool(gpu_blocked) or missing_mask):
     steps = []
-    if use_denoise:
-        steps.append({"name": "denoise", "params": {"method": "auto"}})
-    params = {"brightness": brightness, "contrast": contrast}
-    steps.append({"name": "adjust", "params": params})
+    if advanced:
+        steps.append({"name": gpu_task, "params": gpu_params, "mask": gpu_mask})
+    elif local_repair:
+        steps.append({"name": "inpaint", "params": {"method": "telea", "radius": 3}, "mask": mask})
+    elif face_task:
+        params = {"strength": 0.4, "brightness": 8} if face_task == "face_enhance" else {}
+        steps.append({"name": face_task, "params": params})
+    else:
+        if use_denoise:
+            steps.append({"name": "denoise", "params": {"method": "auto"}})
+        params = {"brightness": brightness, "contrast": contrast}
+        steps.append({"name": "adjust", "params": params})
     with st.spinner("正在修复照片…"):
         st.session_state["adjust_result"] = run_pipeline(image, steps)
 
 result = st.session_state.get("adjust_result")
 if result is not None:
-    st.subheader("上次 CPU 修复结果")
-    st.button("恢复原图", on_click=st.session_state.pop, args=("adjust_result", None))
     logs = result["metadata"]["steps"]
+    device = "GPU" if any(step["name"] in gpu_labels for step in logs) else "CPU"
+    st.subheader(f"上次 {device} 修复结果")
+    st.button("恢复原图", on_click=st.session_state.pop, args=("adjust_result", None))
     completed = [step for step in logs if step["success"]]
+    detection = next((step for step in completed if step["name"] == "face_detect"), None)
     label = "修复后"
     if not result["success"]:
         if completed:
@@ -164,9 +202,17 @@ if result is not None:
             label = "原图（修复失败）"
             st.error(result["message"])
 
+    preview = result["image"]
+    if detection is not None:
+        label = "人脸检测预览"
+        preview = Image.fromarray(preview)
+        draw = ImageDraw.Draw(preview)
+        for x, y, width, height in detection["metadata"]["boxes"]:
+            draw.rectangle((x, y, x + width - 1, y + height - 1), outline="lime", width=2)
+        preview = np.asarray(preview)
     left, right = st.columns(2)
     show_photo(left, image, "修复前", "before-preview")
-    show_photo(right, result["image"], label, "after-preview")
+    show_photo(right, preview, label, "after-preview")
     for step in completed:
         used = step["metadata"].get("params", {})
         if step["name"] == "denoise":
@@ -175,13 +221,16 @@ if result is not None:
             st.caption(f"本次自动去噪：{descriptions.get(used.get('applied'), step['message'])}。")
         elif step["name"] == "adjust" and "brightness" in used and "contrast" in used:
             st.caption(f"上次运行使用的亮度为 {used['brightness']:g}，对比度为 {used['contrast']:.1f}。")
+        elif step["name"] in ("face_detect", "face_enhance"):
+            st.caption(step["message"])
 
     with st.expander("查看本次处理记录"):
         duration = result["metadata"].get("elapsed_ms")
         if duration is not None:
             st.caption(f"修复总耗时 {duration:.2f} 毫秒（从开始调度到返回图像）")
         rows = []
-        names = {"denoise": "自动去噪", "adjust": "亮度与对比度调整"}
+        names = {"denoise": "自动去噪", "adjust": "亮度与对比度调整", "inpaint": "划痕与污点修复",
+                 "face_detect": "人脸检测", "face_enhance": "人脸局部增强", **gpu_labels}
         for index, step in enumerate(logs, start=1):
             elapsed = step.get("elapsed_ms", step["metadata"].get("elapsed_ms"))
             detail = step["message"]
@@ -194,7 +243,7 @@ if result is not None:
         if rows:
             st.table(rows)
 
-    if completed:
+    if completed and detection is None:
         after_gray = np.asarray(Image.fromarray(result["image"]).convert("L"))
         after_mean, after_dark, after_range = gray_statistics(after_gray)
         with st.expander("查看修复前后质量对比", expanded=True):
