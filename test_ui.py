@@ -1,4 +1,4 @@
-# test_ui.py 新版：支持自己上传任意原图 + 上传mask测试
+# test_ui.py 新版：支持自己上传任意原图 + 在线画笔 + 上传mask测试
 import streamlit as st
 import numpy as np
 from PIL import Image
@@ -17,7 +17,7 @@ if uploaded_photo is not None:
     st.image(img, caption="你上传的工作原图")
     st.info(f"原图尺寸：width={work_img_np.shape[1]}, height={work_img_np.shape[0]}")
 
-    # 传入图片给mask编辑器，编辑器会按这张图尺寸校验mask
+    # 传入图片给mask编辑器（现在里面自带画笔+上传两个tab）
     mask_out = render_mask_editor(work_img_np, photo_id)
 
     if mask_out is not None:
