@@ -1,106 +1,62 @@
+from io import BytesIO
+import streamlit as st
+from PIL import Image
+import subprocess
 import sys
-import tkinter as tk
-from tkinter import filedialog, messagebox
-from PIL import Image, ImageTk, ImageDraw
+import tempfile
+import os
+
+from core.mask_utils import load_mask, overlay_mask
 
 
-root = tk.Tk()
-root.withdraw()
+def render_mask_editor(work_image, photo_id):
+    st.subheader("标注需要修复的位置")
+    st.caption("黑色保留，白色修复。启动本地绘图工具后直接绘制，保存 mask.png 后上传。")
 
-# 新增：优先读取命令行参数
-if len(sys.argv) > 1:
-    path = sys.argv[1]
-else:
-    path = filedialog.askopenfilename(title="打开 A 页面下载的工作原图",
-                                      filetypes=[("PNG", "*.png")])
+    img_pil = Image.fromarray(work_image)
+    h, w = work_image.shape[:2]
+    mask = None
 
-if not path:
-    root.destroy()
-    raise SystemExit
+    if st.button("🎨 启动本地 Mask 绘制工具", key=f"btn_tk_draw_{photo_id}"):
+        tmp_fd, tmp_path = tempfile.mkstemp(suffix=".png", prefix="repair_")
+        os.close(tmp_fd)
+        img_pil.save(tmp_path)
 
-with Image.open(path) as source:
-    photo = source.convert("RGB")
+        subprocess.Popen([sys.executable, "tools/draw_mask_local.py", tmp_path])
+        st.info("✅ 绘图窗口已打开！图片已自动加载，画完保存 mask.png 后回到此处上传")
 
-w, h = photo.size
-scale = min(1.0, 1000 / w, 650 / h)
-dw, dh = max(1, round(w * scale)), max(1, round(h * scale))
+    state = st.session_state.get("c_mask_state")
+    if state is None or state["photo_id"] != photo_id:
+        state = {"photo_id": photo_id, "epoch": 0}
+        st.session_state["c_mask_state"] = state
 
-mask = Image.new("L", (w, h), 0)
+    if st.button("清除 Mask", key=f"c_clear_{photo_id}"):
+        state["epoch"] += 1
+        st.rerun()
 
-root.deiconify()
-root.title("C 的本地 Mask 标注工具")
+    key = f"c_mask_{photo_id}_{state['epoch']}"
+    file = st.file_uploader("上传黑白 Mask", type=["png"], key=key)
 
-toolbar = tk.Frame(root)
-toolbar.pack()
+    if file is not None:
+        try:
+            mask = load_mask(file.getvalue(), work_image.shape[:2])
+        except Exception as exc:
+            st.error("Mask 无法使用，请检查格式、尺寸和白色标记")
+            if isinstance(exc, ValueError):
+                st.caption(str(exc))
+            return None
 
-tk.Label(toolbar, text="画笔直径 按工作原图像素计算").pack(side="left")
-brush = tk.Scale(toolbar, from_=3, to=30, orient="horizontal")
-brush.set(7)
-brush.pack(side="left")
+        left, right = st.columns(2)
+        with left:
+            st.image(mask, caption="黑白 Mask")
+        with right:
+            st.image(overlay_mask(work_image, mask), caption="红色是待修复区域")
 
-eraser = tk.BooleanVar(value=False)
-tk.Checkbutton(toolbar, text="橡皮擦", variable=eraser).pack(side="left")
+        ratio = (mask == 255).mean() * 100
+        st.caption(f"标记面积占工作图像 {ratio:.2f}%，请确认只覆盖破损处。")
+        st.caption("红色仅用于预览，不会写进算法输入或下载结果。")
 
-canvas = tk.Canvas(root, width=dw, height=dh, highlightthickness=0)
-canvas.pack()
-item = canvas.create_image(0, 0, anchor="nw")
-
-previous = None
-
-
-def refresh():
-    red = Image.new("RGB", photo.size, (255, 0, 0))
-    tinted = Image.blend(photo, red, 0.45)
-    view = Image.composite(tinted, photo, mask)
-    canvas.preview = ImageTk.PhotoImage(view.resize((dw, dh)))
-    canvas.itemconfigure(item, image=canvas.preview)
-
-
-def point(event):
-    return (min(w - 1, max(0, round(event.x * w / dw))),
-            min(h - 1, max(0, round(event.y * h / dh))))
-
-
-def paint(event):
-    global previous
-    current = point(event)
-    draw = ImageDraw.Draw(mask)
-    diameter = brush.get()
-    color = 0 if eraser.get() else 255
-    if previous is not None:
-        draw.line([previous, current], fill=color, width=diameter)
-    x, y = current
-    r = diameter / 2
-    draw.ellipse((x - r, y - r, x + r, y + r), fill=color)
-    previous = current
-    refresh()
-
-
-def release(event):
-    global previous
-    previous = None
-
-
-def clear():
-    mask.paste(0, (0, 0, w, h))
-    refresh()
-
-
-def save():
-    target = filedialog.asksaveasfilename(
-        title="保存黑白 Mask", defaultextension=".png",
-        initialfile="mask.png", filetypes=[("PNG", "*.png")])
-    if target:
-        mask.save(target)
-        messagebox.showinfo("保存完成", "请回到页面上传这个黑白 Mask")
-
-
-canvas.bind("<Button-1>", paint)
-canvas.bind("<B1-Motion>", paint)
-root.bind("<ButtonRelease-1>", release)
-
-tk.Button(toolbar, text="全部清除", command=clear).pack(side="left")
-tk.Button(toolbar, text="保存 Mask", command=save).pack(side="left")
-
-refresh()
-root.mainloop()
+    if mask is None:
+        st.info("尚未提供 Mask，局部修复需要先标注")
+        return None
+    return mask
