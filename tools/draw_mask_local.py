@@ -1,3 +1,4 @@
+import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox
 from PIL import Image, ImageTk, ImageDraw
@@ -6,8 +7,13 @@ from PIL import Image, ImageTk, ImageDraw
 root = tk.Tk()
 root.withdraw()
 
-path = filedialog.askopenfilename(title="打开 A 页面下载的工作原图",
-                                 filetypes=[("PNG", "*.png")])
+# 新增：优先读取命令行参数
+if len(sys.argv) > 1:
+    path = sys.argv[1]
+else:
+    path = filedialog.askopenfilename(title="打开 A 页面下载的工作原图",
+                                      filetypes=[("PNG", "*.png")])
+
 if not path:
     root.destroy()
     raise SystemExit
@@ -51,8 +57,8 @@ def refresh():
 
 
 def point(event):
-    return (min(w-1, max(0, round(event.x * w / dw))),
-            min(h-1, max(0, round(event.y * h / dh))))
+    return (min(w - 1, max(0, round(event.x * w / dw))),
+            min(h - 1, max(0, round(event.y * h / dh))))
 
 
 def paint(event):
@@ -65,7 +71,7 @@ def paint(event):
         draw.line([previous, current], fill=color, width=diameter)
     x, y = current
     r = diameter / 2
-    draw.ellipse((x-r, y-r, x+r, y+r), fill=color)
+    draw.ellipse((x - r, y - r, x + r, y + r), fill=color)
     previous = current
     refresh()
 
