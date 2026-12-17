@@ -51,20 +51,311 @@ def show_photo(container, pixels, caption, preview_id):
 st.set_page_config(page_title="面向效率与质量协同优化的旧照片智能修复系统", layout="wide")
 st.html("""
     <style>
-    .photo-open { display: inline-grid; gap: .4rem; max-width: 100%; padding: 0;
+    :root {
+        --pr-ink: #221d17;
+        --pr-muted: #7b7062;
+        --pr-paper: #f6f0e5;
+        --pr-card: #fffdf8;
+        --pr-brand: #1f5d56;
+        --pr-brand-deep: #103833;
+        --pr-gold: #bd8438;
+        --pr-line: rgba(34, 29, 23, 0.10);
+        --pr-shadow: 0 34px 60px -52px rgba(34, 29, 23, 0.9);
+    }
+
+    html, body { background: var(--pr-paper); }
+
+    [data-testid="stAppViewContainer"] {
+        background:
+            radial-gradient(1200px 560px at 4% -10%, #fdf8ef 0%, rgba(253, 248, 239, 0) 62%),
+            radial-gradient(980px 520px at 104% 0%, #e8f1ec 0%, rgba(232, 241, 236, 0) 58%),
+            repeating-linear-gradient(45deg, rgba(120, 100, 70, 0.018) 0 2px,
+                rgba(120, 100, 70, 0) 2px 7px),
+            var(--pr-paper);
+        color: var(--pr-ink);
+    }
+
+    [data-testid="stHeader"] { background: transparent; }
+    [data-testid="stToolbar"], [data-testid="stAppDeployButton"], #MainMenu {
+        display: none !important;
+    }
+
+    [data-testid="stMainBlockContainer"], .block-container {
+        max-width: 1180px;
+        padding-top: 2.4rem;
+        padding-bottom: 4rem;
+    }
+
+    .stApp h1, .stApp h2, .stApp h3, .stApp h4 {
+        font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC",
+            "SimSun", Georgia, serif !important;
+        letter-spacing: 0.015em;
+        color: var(--pr-ink);
+    }
+
+    .stApp h1 {
+        font-size: clamp(1.5rem, 2.4vw, 2rem);
+        line-height: 1.4;
+        margin-bottom: 1.4rem;
+    }
+
+    .stApp h1::after {
+        content: "";
+        display: block;
+        width: 76px;
+        height: 3px;
+        margin-top: 0.95rem;
+        border-radius: 3px;
+        background: linear-gradient(90deg, var(--pr-gold), var(--pr-brand));
+    }
+
+    .stApp h2, .stApp h3 {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        font-size: 1.16rem;
+        margin-top: 0.5rem;
+    }
+
+    .stApp h2::before, .stApp h3::before {
+        content: "";
+        flex: none;
+        width: 5px;
+        height: 1.05em;
+        border-radius: 3px;
+        background: linear-gradient(180deg, var(--pr-gold), var(--pr-brand));
+    }
+
+    [data-testid="stMarkdownContainer"] p { line-height: 1.75; }
+
+    [data-testid="stCaptionContainer"] {
+        color: var(--pr-muted);
+        font-size: 0.82rem;
+        letter-spacing: 0.02em;
+    }
+
+    [data-testid="stMetric"] {
+        padding: 1rem 1.15rem;
+        border: 1px solid var(--pr-line);
+        border-radius: 16px;
+        background: linear-gradient(180deg, rgba(255, 253, 248, 0.95),
+            rgba(255, 250, 242, 0.86));
+        box-shadow: 0 18px 32px -30px rgba(34, 29, 23, 0.8);
+    }
+
+    [data-testid="stMetric"] [data-testid="stMetricLabel"] p {
+        color: var(--pr-muted);
+        font-size: 0.8rem;
+        letter-spacing: 0.12em;
+    }
+
+    [data-testid="stMetric"] [data-testid="stMetricValue"] {
+        color: var(--pr-brand-deep);
+        font-family: "Noto Serif SC", "Songti SC", "SimSun", Georgia, serif;
+    }
+
+    [data-testid="stRadio"] [role="radiogroup"] {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
+    [data-testid="stRadio"] [role="radiogroup"] > label {
+        padding: 0.48rem 1rem;
+        border: 1px solid var(--pr-line);
+        border-radius: 999px;
+        background: rgba(255, 253, 248, 0.85);
+        transition: border-color 0.16s ease, background 0.16s ease,
+            box-shadow 0.16s ease;
+    }
+
+    [data-testid="stRadio"] [role="radiogroup"] > label:hover {
+        border-color: var(--pr-gold);
+        background: #fffdfa;
+    }
+
+    [data-testid="stRadio"] [role="radiogroup"] > label:has(input:checked) {
+        border-color: rgba(31, 93, 86, 0.45);
+        background: rgba(31, 93, 86, 0.08);
+        box-shadow: 0 10px 20px -18px rgba(16, 56, 51, 0.9);
+    }
+
+    [data-baseweb="select"] > div {
+        border-color: var(--pr-line) !important;
+        border-radius: 12px;
+        background-color: var(--pr-card) !important;
+    }
+
+    [data-testid="stSlider"] [role="slider"] {
+        background: var(--pr-brand);
+        border-color: var(--pr-brand);
+        box-shadow: 0 0 0 3px rgba(31, 93, 86, 0.14);
+    }
+
+    [data-testid="stCheckbox"] input { accent-color: var(--pr-brand); }
+
+    [data-testid="stFileUploaderDropzone"] {
+        padding: 1.25rem 1.4rem;
+        border: 1.5px dashed rgba(31, 93, 86, 0.32);
+        border-radius: 18px;
+        background: rgba(255, 253, 249, 0.72);
+        transition: border-color 0.18s ease, background 0.18s ease;
+    }
+
+    [data-testid="stFileUploaderDropzone"]:hover {
+        border-color: var(--pr-gold);
+        background: #fffdfa;
+    }
+
+    [data-testid="stFileUploaderDropzoneInstructions"] span {
+        color: var(--pr-ink);
+        font-weight: 600;
+    }
+
+    [data-testid="stFileUploaderDropzoneInstructions"] small {
+        color: var(--pr-muted);
+    }
+
+    [data-testid="stFileUploaderDropzone"] button {
+        border: 1px solid rgba(31, 93, 86, 0.30);
+        border-radius: 999px;
+        background: #ffffff;
+        color: var(--pr-brand-deep);
+    }
+
+    .stButton > button,
+    [data-testid="stDownloadButton"] > button,
+    [data-testid="stFormSubmitButton"] > button {
+        border: 1px solid rgba(31, 93, 86, 0.28);
+        border-radius: 999px;
+        background: #fffdfa;
+        color: var(--pr-brand-deep);
+        font-weight: 600;
+        letter-spacing: 0.01em;
+        padding: 0.5rem 1.25rem;
+        box-shadow: 0 12px 22px -20px rgba(16, 56, 51, 0.9);
+        transition: transform 0.16s ease, box-shadow 0.16s ease,
+            border-color 0.16s ease, background 0.16s ease;
+    }
+
+    .stButton > button:hover,
+    [data-testid="stDownloadButton"] > button:hover,
+    [data-testid="stFormSubmitButton"] > button:hover {
+        border-color: var(--pr-brand);
+        background: #ffffff;
+        color: var(--pr-brand);
+        transform: translateY(-1px);
+        box-shadow: 0 16px 28px -20px rgba(16, 56, 51, 0.7);
+    }
+
+    .stButton > button:active,
+    [data-testid="stDownloadButton"] > button:active {
+        transform: translateY(0);
+    }
+
+    [data-testid="stDownloadButton"] > button {
+        border: none;
+        background: linear-gradient(120deg, #236b62 0%, #103833 100%);
+        color: #fdf8ee;
+        padding: 0.6rem 1.5rem;
+        letter-spacing: 0.04em;
+    }
+
+    [data-testid="stDownloadButton"] > button:hover {
+        background: linear-gradient(120deg, #2a7a70 0%, #174742 100%);
+        color: #ffffff;
+    }
+
+    [data-testid="stAlert"] {
+        border: 1px solid var(--pr-line);
+        border-radius: 14px;
+    }
+
+    [data-testid="stAlert"] [data-testid="stAlertContainer"] {
+        border-radius: 14px;
+    }
+
+    [data-testid="stAlert"]:has([data-testid="stAlertContentInfo"]) [data-testid="stAlertContainer"] {
+        background: #f2f7f4 !important;
+    }
+
+    [data-testid="stAlertContentInfo"], [data-testid="stAlertContentInfo"] * {
+        color: var(--pr-brand-deep) !important;
+    }
+
+    [data-testid="stExpander"] details {
+        border: 1px solid var(--pr-line);
+        border-radius: 16px;
+        background: rgba(255, 253, 250, 0.8);
+        overflow: hidden;
+    }
+
+    [data-testid="stExpander"] summary {
+        font-weight: 600;
+        color: var(--pr-brand-deep);
+    }
+
+    [data-testid="stTable"] table {
+        width: 100%;
+        border: 1px solid var(--pr-line);
+        border-radius: 14px;
+        border-collapse: separate;
+        border-spacing: 0;
+        overflow: hidden;
+        background: var(--pr-card);
+    }
+
+    [data-testid="stTable"] th {
+        background: #f4ecdd;
+        color: var(--pr-brand-deep);
+        font-weight: 600;
+    }
+
+    [data-testid="stTable"] th, [data-testid="stTable"] td {
+        padding: 0.65rem 0.8rem;
+        border-bottom: 1px solid var(--pr-line);
+    }
+
+    [data-testid="stTable"] tr:last-child td { border-bottom: 0; }
+
+    [data-testid="stImage"] img { border-radius: 12px; }
+
+    [data-testid="stSpinner"] { color: var(--pr-brand); }
+
+    .photo-open { display: inline-grid; gap: .45rem; max-width: 100%; padding: 0;
         border: 0; background: transparent; color: inherit; cursor: zoom-in; }
-    .photo-open img { max-width: 100%; height: auto; border-radius: .4rem; pointer-events: none; }
-    .photo-open span { font-size: .875rem; }
-    .photo-preview { box-sizing: border-box; margin: auto; padding: 1rem;
+    .photo-open img { max-width: 100%; height: auto; border-radius: 14px;
+        border: 1px solid var(--pr-line); background: var(--pr-card);
+        box-shadow: 0 18px 32px -30px rgba(34, 29, 23, 0.85);
+        transition: transform 0.18s ease, box-shadow 0.18s ease;
+        pointer-events: none; }
+    .photo-open:hover img { transform: translateY(-2px);
+        box-shadow: 0 24px 40px -30px rgba(34, 29, 23, 0.75); }
+    .photo-open span { font-size: .84rem; color: var(--pr-muted);
+        letter-spacing: .02em; }
+    .photo-preview { box-sizing: border-box; margin: auto; padding: 1.1rem;
         width: min(92vw, 64rem); max-height: 92dvh; overflow: auto;
-        border: 0; border-radius: .6rem; color: #202124; background: white; }
-    .photo-preview::backdrop { background: rgba(0, 0, 0, .65); }
-    .photo-preview header { display: flex; align-items: center; justify-content: space-between;
-        gap: .5rem; margin-bottom: .6rem; }
-    .photo-preview button { padding: .35rem .75rem; border: 1px solid #666;
-        border-radius: .35rem; background: white; color: #222; cursor: pointer; }
+        border: 1px solid var(--pr-line); border-radius: 18px;
+        color: var(--pr-ink); background: var(--pr-card);
+        box-shadow: 0 40px 80px -40px rgba(0, 0, 0, .8); }
+    .photo-preview::backdrop { background: rgba(20, 16, 12, .68);
+        backdrop-filter: blur(3px); }
+    .photo-preview header { display: flex; align-items: center;
+        justify-content: space-between; gap: .5rem; margin-bottom: .75rem;
+        font-family: "Noto Serif SC", "Songti SC", "SimSun", Georgia, serif; }
+    .photo-preview button { padding: .35rem .85rem; cursor: pointer;
+        border: 1px solid rgba(31, 93, 86, 0.28); border-radius: 999px;
+        background: #fffdfa; color: var(--pr-brand-deep); }
+    .photo-preview button:hover { border-color: var(--pr-brand);
+        background: #ffffff; color: var(--pr-brand); }
     .photo-preview img { display: block; width: 100%; height: min(68dvh, 44rem);
-        object-fit: contain; pointer-events: none; }
+        object-fit: contain; border-radius: 10px; pointer-events: none; }
+
+    @media (max-width: 900px) {
+        [data-testid="stMainBlockContainer"], .block-container {
+            padding-right: 1rem;
+            padding-left: 1rem;
+        }
+    }
     </style>
 """)
 st.title("面向效率与质量协同优化的旧照片智能修复系统")

@@ -1,6 +1,6 @@
 """时光焕影 · 一体化修复界面。
 
-独立的界面文件：把去噪、调色、细节对比、下载和局部修复整合到同一页面，
+独立的界面文件：把去噪、调色、下载和局部修复整合到同一页面，
 只负责展示与流程编排；修复算法沿用 modules / core / ui.mask_editor 中的现有实现。
 运行方式：streamlit run app_ui.py
 """
@@ -14,18 +14,19 @@ from PIL import Image
 from modules import adjust, denoise, inpaint, preprocess
 from ui.mask_editor import render_mask_editor
 
-st.set_page_config(page_title="时光焕影 · 老照片修复", layout="wide")
+st.set_page_config(page_title="面向效率与质量协同优化的旧照片智能修复系统", layout="wide")
 
 _CSS = """
 :root {
-    --pr-ink: #241f1a;
-    --pr-muted: #7c7165;
-    --pr-paper: #f7f1e7;
-    --pr-card: #fffdfa;
+    --pr-ink: #221d17;
+    --pr-muted: #7b7062;
+    --pr-paper: #f6f0e5;
+    --pr-card: #fffdf8;
     --pr-brand: #1f5d56;
-    --pr-brand-deep: #123b37;
-    --pr-gold: #c2873c;
-    --pr-line: rgba(36, 31, 26, 0.10);
+    --pr-brand-deep: #103833;
+    --pr-gold: #bd8438;
+    --pr-line: rgba(34, 29, 23, 0.10);
+    --pr-shadow: 0 34px 60px -52px rgba(34, 29, 23, 0.9);
 }
 
 html, body {
@@ -34,8 +35,10 @@ html, body {
 
 [data-testid="stAppViewContainer"] {
     background:
-        radial-gradient(1100px 520px at 6% -8%, #fdf8ef 0%, rgba(253, 248, 239, 0) 62%),
-        radial-gradient(900px 480px at 102% 2%, #eaf2ee 0%, rgba(234, 242, 238, 0) 58%),
+        radial-gradient(1200px 560px at 4% -10%, #fdf8ef 0%, rgba(253, 248, 239, 0) 62%),
+        radial-gradient(980px 520px at 104% 0%, #e8f1ec 0%, rgba(232, 241, 236, 0) 58%),
+        repeating-linear-gradient(45deg, rgba(120, 100, 70, 0.018) 0 2px,
+            rgba(120, 100, 70, 0) 2px 7px),
         var(--pr-paper);
     color: var(--pr-ink);
 }
@@ -49,9 +52,9 @@ html, body {
 }
 
 [data-testid="stMainBlockContainer"], .block-container {
-    max-width: 1180px;
-    padding-top: 2.4rem;
-    padding-bottom: 4rem;
+    max-width: 1220px;
+    padding-top: 2.6rem;
+    padding-bottom: 4.5rem;
 }
 
 .stApp h1, .stApp h2, .stApp h3, .stApp h4 {
@@ -60,21 +63,26 @@ html, body {
     color: var(--pr-ink);
 }
 
-h2 { font-size: 1.35rem; }
-h3 { font-size: 1.06rem; }
+.stApp h2 { font-size: 1.42rem; }
+.stApp h3 { font-size: 1.12rem; }
 
 [data-testid="stMarkdownContainer"] p {
     line-height: 1.75;
 }
 
+/* ---------- 顶部主视觉 ---------- */
+
 .pr-hero {
     position: relative;
-    margin-bottom: 1.6rem;
-    padding: 1.6rem 1.9rem 1.7rem 2.1rem;
+    margin-bottom: 1.9rem;
+    padding: 2rem 2.3rem 2.1rem 2.5rem;
     border: 1px solid var(--pr-line);
-    border-radius: 20px;
-    background: linear-gradient(120deg, #fffdf9 0%, #f6f0e4 55%, #eef4f1 100%);
-    box-shadow: 0 22px 46px -38px rgba(36, 31, 26, 0.75);
+    border-radius: 24px;
+    background:
+        radial-gradient(720px 320px at 92% -30%, rgba(189, 132, 56, 0.16), transparent 70%),
+        radial-gradient(560px 300px at 78% 120%, rgba(31, 93, 86, 0.10), transparent 70%),
+        linear-gradient(118deg, #fffdf8 0%, #f8f1e4 58%, #edf4f0 100%);
+    box-shadow: var(--pr-shadow);
     overflow: hidden;
 }
 
@@ -91,42 +99,63 @@ h3 { font-size: 1.06rem; }
 .pr-hero::after {
     content: "";
     position: absolute;
-    top: -80px;
-    right: -60px;
-    width: 220px;
-    height: 220px;
+    right: -70px;
+    bottom: -110px;
+    width: 280px;
+    height: 280px;
+    border: 1px solid rgba(189, 132, 56, 0.25);
     border-radius: 50%;
-    background: radial-gradient(circle at 30% 30%, rgba(194, 135, 60, 0.20), rgba(194, 135, 60, 0) 70%);
+    box-shadow: 0 0 0 18px rgba(189, 132, 56, 0.05),
+                0 0 0 36px rgba(31, 93, 86, 0.04);
 }
 
 .pr-hero .pr-badge {
     display: inline-block;
-    margin-bottom: 0.7rem;
-    padding: 0.28rem 0.75rem;
+    margin-bottom: 0.8rem;
+    padding: 0.3rem 0.8rem;
     border: 1px solid rgba(31, 93, 86, 0.18);
     border-radius: 999px;
     background: rgba(31, 93, 86, 0.07);
     color: var(--pr-brand);
     font-size: 0.68rem;
-    letter-spacing: 0.2em;
+    letter-spacing: 0.22em;
     text-transform: uppercase;
 }
 
 .pr-hero h1 {
-    margin: 0 0 0.5rem;
-    font-size: 2.05rem;
-    line-height: 1.25;
+    margin: 0 0 0.6rem;
+    font-size: clamp(1.45rem, 2.3vw, 1.95rem);
+    line-height: 1.38;
 }
 
 .pr-hero p {
     max-width: 68ch;
     margin: 0;
     color: var(--pr-muted);
-    font-size: 0.94rem;
+    font-size: 0.95rem;
 }
 
+.pr-hero-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+    margin-top: 1.15rem;
+}
+
+.pr-hero-chips span {
+    padding: 0.32rem 0.85rem;
+    border: 1px solid rgba(31, 93, 86, 0.16);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.62);
+    color: var(--pr-brand-deep);
+    font-size: 0.76rem;
+    letter-spacing: 0.05em;
+}
+
+/* ---------- 侧边栏 ---------- */
+
 [data-testid="stSidebar"] {
-    background: linear-gradient(185deg, #1a4a45 0%, #10332f 60%, #0d2a27 100%);
+    background: linear-gradient(185deg, #194943 0%, #10332f 60%, #0c2926 100%);
     box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.06);
     color: #f4ede1;
 }
@@ -139,7 +168,7 @@ h3 { font-size: 1.06rem; }
     color: #f4ede1 !important;
 }
 
-[data-testid="stSidebar"] h2 { font-size: 1.1rem; }
+[data-testid="stSidebar"] h2 { font-size: 1.08rem; }
 
 [data-testid="stSidebar"] h3 {
     font-size: 0.92rem;
@@ -154,31 +183,33 @@ h3 { font-size: 1.06rem; }
 .pr-brand {
     display: flex;
     align-items: center;
-    gap: 0.7rem;
-    margin-bottom: 1.2rem;
-    padding-bottom: 1.1rem;
+    gap: 0.75rem;
+    margin: 0.2rem 0 1.35rem;
+    padding-bottom: 1.2rem;
     border-bottom: 1px solid rgba(255, 255, 255, 0.10);
 }
 
 .pr-brand .pr-brand-mark {
     display: grid;
     place-items: center;
-    width: 42px;
-    height: 42px;
-    border-radius: 13px;
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
     background: linear-gradient(140deg, #e9c893, #c2873c);
     color: #123b37;
     font-family: "Songti SC", "SimSun", Georgia, serif;
-    font-size: 1.2rem;
+    font-size: 1.22rem;
     font-weight: 700;
+    box-shadow: 0 12px 20px -14px rgba(0, 0, 0, 0.85);
 }
 
 .pr-brand b {
     display: block;
     color: #fdf8ee;
     font-family: "Noto Serif SC", "Songti SC", "SimSun", Georgia, serif;
-    font-size: 1rem;
-    letter-spacing: 0.06em;
+    font-size: 0.9rem;
+    line-height: 1.55;
+    letter-spacing: 0.02em;
 }
 
 .pr-brand small {
@@ -198,7 +229,7 @@ h3 { font-size: 1.06rem; }
 [data-testid="stSidebar"] [role="radiogroup"] label {
     width: 100%;
     margin: 0;
-    padding: 0.45rem 0.7rem;
+    padding: 0.46rem 0.72rem;
     border: 1px solid rgba(255, 255, 255, 0.09);
     border-radius: 11px;
     background: rgba(255, 255, 255, 0.05);
@@ -210,7 +241,6 @@ h3 { font-size: 1.06rem; }
     background: rgba(255, 255, 255, 0.12);
 }
 
-[data-testid="stSidebar"] [data-testid="stSelectbox"] [role="group"],
 [data-testid="stSidebar"] [data-baseweb="select"] > div {
     border-color: rgba(255, 255, 255, 0.16) !important;
     border-radius: 10px;
@@ -218,15 +248,8 @@ h3 { font-size: 1.06rem; }
     color: #f4ede1 !important;
 }
 
-[data-testid="stSidebar"] [data-testid="stSelectbox"] input,
-[data-testid="stSidebar"] [data-testid="stSelectbox"] [role="group"] svg,
 [data-testid="stSidebar"] [data-baseweb="select"] * {
     color: #f4ede1 !important;
-}
-
-[data-testid="stSidebar"] [data-testid="stSelectbox"] [role="group"] svg,
-[data-testid="stSidebar"] [data-baseweb="select"] svg {
-    fill: #f4ede1;
 }
 
 [data-testid="stSidebar"] [data-testid="stSlider"] [role="slider"] {
@@ -240,25 +263,135 @@ h3 { font-size: 1.06rem; }
     color: rgba(244, 237, 225, 0.78);
 }
 
-[data-testid="stSidebar"] [data-testid="stExpander"] details {
-    border-color: rgba(255, 255, 255, 0.12);
+[data-testid="stSidebar"] [data-testid="stExpander"] {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 12px;
     background: rgba(255, 255, 255, 0.05);
+    overflow: hidden;
+}
+
+[data-testid="stSidebar"] [data-testid="stExpander"] details {
+    border: none !important;
+    background: transparent !important;
+}
+
+[data-testid="stSidebar"] [data-testid="stExpander"] summary {
+    background: transparent !important;
+}
+
+[data-testid="stSidebar"] [data-testid="stExpander"] summary:hover {
+    background: rgba(255, 255, 255, 0.06) !important;
 }
 
 [data-testid="stSidebar"] [data-testid="stExpander"] summary,
 [data-testid="stSidebar"] [data-testid="stExpander"] summary:hover {
-    color: #f4ede1;
+    color: #f4ede1 !important;
 }
 
+[data-testid="stSidebar"] [data-testid="stExpander"] summary svg {
+    fill: #e9c893;
+    color: #e9c893;
+}
+
+/* ---------- 内容区卡片与分节标题 ---------- */
+
 [data-testid="stVerticalBlockBorderWrapper"] {
-    border-radius: 18px;
+    border-radius: 22px;
 }
 
 [data-testid="stVerticalBlockBorderWrapper"] > div {
     border-color: var(--pr-line) !important;
-    border-radius: 18px !important;
-    background: rgba(255, 253, 250, 0.82) !important;
-    box-shadow: 0 20px 44px -38px rgba(36, 31, 26, 0.6);
+    border-radius: 22px !important;
+    background: linear-gradient(180deg, rgba(255, 253, 248, 0.96),
+        rgba(255, 252, 245, 0.86)) !important;
+    box-shadow: var(--pr-shadow);
+}
+
+.pr-section {
+    margin: 2.3rem 0 1rem;
+}
+
+.pr-section .pr-eyebrow {
+    display: inline-block;
+    margin-bottom: 0.45rem;
+    color: var(--pr-gold);
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+}
+
+.pr-section h2 {
+    margin: 0;
+    font-size: 1.42rem;
+}
+
+.pr-section h2::after {
+    content: "";
+    display: block;
+    width: 56px;
+    height: 2px;
+    margin-top: 0.55rem;
+    border-radius: 2px;
+    background: linear-gradient(90deg, var(--pr-gold), rgba(189, 132, 56, 0));
+}
+
+.pr-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.85rem;
+    margin-top: 0.4rem;
+    padding: 0.85rem 1.1rem;
+    border: 1px solid rgba(189, 132, 56, 0.26);
+    border-left: 4px solid var(--pr-gold);
+    border-radius: 14px;
+    background: rgba(255, 250, 240, 0.82);
+}
+
+.pr-note b {
+    flex: none;
+    color: var(--pr-brand-deep);
+    font-size: 0.8rem;
+    letter-spacing: 0.08em;
+}
+
+.pr-note p {
+    margin: 0;
+    color: #5f5548;
+    font-size: 0.86rem;
+    line-height: 1.7;
+}
+
+/* ---------- 图片、按钮与表单控件 ---------- */
+
+[data-testid="stImage"] {
+    padding: 0.5rem 0.5rem 0.15rem;
+    border: 1px solid var(--pr-line);
+    border-radius: 18px;
+    background: var(--pr-card);
+    box-shadow: 0 18px 32px -30px rgba(34, 29, 23, 0.8);
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+[data-testid="stImage"]:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 24px 40px -30px rgba(34, 29, 23, 0.75);
+}
+
+[data-testid="stImage"] img {
+    border-radius: 12px;
+}
+
+[data-testid="stImage"] figcaption,
+[data-testid="stCaptionContainer"] {
+    color: var(--pr-muted);
+    font-size: 0.82rem;
+    letter-spacing: 0.02em;
+}
+
+[data-testid="stImage"] figcaption {
+    padding: 0.45rem 0.25rem 0.35rem;
+    text-align: center;
 }
 
 .stButton > button,
@@ -270,8 +403,8 @@ h3 { font-size: 1.06rem; }
     color: var(--pr-brand-deep);
     font-weight: 600;
     letter-spacing: 0.01em;
-    padding: 0.45rem 1.15rem;
-    box-shadow: 0 10px 20px -18px rgba(18, 59, 55, 0.95);
+    padding: 0.5rem 1.25rem;
+    box-shadow: 0 12px 22px -20px rgba(16, 56, 51, 0.9);
     transition: transform 0.16s ease, box-shadow 0.16s ease,
         border-color 0.16s ease, background 0.16s ease;
 }
@@ -283,7 +416,7 @@ h3 { font-size: 1.06rem; }
     background: #ffffff;
     color: var(--pr-brand);
     transform: translateY(-1px);
-    box-shadow: 0 16px 28px -20px rgba(18, 59, 55, 0.7);
+    box-shadow: 0 16px 28px -20px rgba(16, 56, 51, 0.7);
 }
 
 .stButton > button:active,
@@ -293,9 +426,10 @@ h3 { font-size: 1.06rem; }
 
 [data-testid="stDownloadButton"] > button {
     border: none;
-    background: linear-gradient(120deg, #236b62 0%, #123b37 100%);
+    background: linear-gradient(120deg, #236b62 0%, #103833 100%);
     color: #fdf8ee;
-    padding: 0.55rem 1.4rem;
+    padding: 0.6rem 1.5rem;
+    letter-spacing: 0.04em;
 }
 
 [data-testid="stDownloadButton"] > button:hover {
@@ -304,9 +438,9 @@ h3 { font-size: 1.06rem; }
 }
 
 [data-testid="stFileUploaderDropzone"] {
-    padding: 1.1rem 1.25rem;
+    padding: 1.25rem 1.4rem;
     border: 1.5px dashed rgba(31, 93, 86, 0.32);
-    border-radius: 16px;
+    border-radius: 18px;
     background: rgba(255, 253, 249, 0.72);
     transition: border-color 0.18s ease, background 0.18s ease;
 }
@@ -361,15 +495,10 @@ h3 { font-size: 1.06rem; }
     color: var(--pr-brand-deep);
 }
 
-[data-testid="stImage"] img {
-    border-radius: 14px;
-    box-shadow: 0 20px 40px -32px rgba(36, 31, 26, 0.85);
-}
-
-[data-testid="stImage"] figcaption,
-[data-testid="stCaptionContainer"] {
-    color: var(--pr-muted);
-    font-size: 0.82rem;
+[data-testid="stSlider"] [role="slider"] {
+    background: var(--pr-brand);
+    border-color: var(--pr-brand);
+    box-shadow: 0 0 0 3px rgba(31, 93, 86, 0.14);
 }
 
 [data-testid="stJson"] {
@@ -389,11 +518,11 @@ hr {
     }
 
     .pr-hero {
-        padding: 1.25rem 1.25rem 1.3rem 1.5rem;
+        padding: 1.4rem 1.4rem 1.5rem 1.6rem;
     }
 
     .pr-hero h1 {
-        font-size: 1.65rem;
+        font-size: 1.3rem;
     }
 }
 """
@@ -402,7 +531,7 @@ _BRAND_HTML = """
 <div class="pr-brand">
     <div class="pr-brand-mark">光</div>
     <div>
-        <b>时光焕影</b>
+        <b>面向效率与质量协同优化的旧照片智能修复系统</b>
         <small>Photo Restoration</small>
     </div>
 </div>
@@ -411,28 +540,41 @@ _BRAND_HTML = """
 _HERO_HTML = """
 <div class="pr-hero">
     <span class="pr-badge">Photo Restoration Studio</span>
-    <h1>时光焕影 · 老照片修复</h1>
+    <h1>面向效率与质量协同优化的旧照片智能修复系统</h1>
     <p>上传照片，对比两种去噪效果，再调整亮度 / 对比度 / 饱和度，最后标出破损区域完成局部修复。</p>
+    <div class="pr-hero-chips">
+        <span>去噪效果对比</span>
+        <span>亮度 / 对比度 / 饱和度</span>
+        <span>局部破损修复</span>
+    </div>
 </div>
 """
 
-# 只保留两种差异明显的去噪方法，参数固定在演示效果较好的取值。
-MEDIAN_PARAMS = {"method": "median", "kernel_size": 5}
-NLM_PARAMS = {"method": "nlm", "h": 15.0, "h_color": 15.0,
-              "search_window": 21, "kernel_size": 3}
+
+def section(eyebrow, title):
+    """统一的分节标题：小号英文眉标 + 衬线中文标题 + 金色短线。"""
+    st.markdown(
+        f'<div class="pr-section"><span class="pr-eyebrow">{eyebrow}</span>'
+        f'<h2>{title}</h2></div>',
+        unsafe_allow_html=True)
 
 
 @st.cache_data(show_spinner="正在生成两种去噪效果…")
-def build_denoise_previews(raw_bytes):
+def build_denoise_previews(raw_bytes, median_params, nlm_params):
     """缓存两种去噪结果，避免每次调参都重复计算。"""
     image = preprocess.load(io.BytesIO(raw_bytes))
-    median = denoise.run(image, MEDIAN_PARAMS)
-    nlm = denoise.run(image, NLM_PARAMS)
+    median = denoise.run(image, median_params)
+    nlm = denoise.run(image, nlm_params)
     return image, median, nlm
 
 
 st.markdown("<style>%s</style>" % _CSS, unsafe_allow_html=True)
 st.markdown(_HERO_HTML, unsafe_allow_html=True)
+
+# 两种去噪方法的默认参数：中值窗口 5 去黑白麻点，非局部均值偏重色彩颗粒。
+median_kernel = 5
+nlm_h = 18.0
+nlm_h_color = 22.0
 
 with st.sidebar:
     st.markdown(_BRAND_HTML, unsafe_allow_html=True)
@@ -447,6 +589,13 @@ with st.sidebar:
         st.subheader("图像去噪")
         method_label = st.radio("去噪方法", ["中值去噪", "非局部均值"])
         st.caption("中值去噪擅长去除黑白麻点和小划痕；非局部均值会把彩色颗粒处理得更平滑。两种效果可在右侧直接对比。")
+        with st.expander("去噪参数", expanded=True):
+            median_kernel = st.select_slider(
+                "中值窗口（奇数）", options=[3, 5, 7], value=5)
+            nlm_h = st.slider("亮度平滑强度 h", 5.0, 40.0, 18.0, 1.0)
+            nlm_h_color = st.slider(
+                "色彩平滑强度 h_color", 5.0, 50.0, 22.0, 1.0)
+            st.caption("中值窗口越大，去麻点越彻底；h 控制亮度颗粒，h_color 控制彩色噪点。")
 
     adjust_params = {}
     if use_adjust:
@@ -458,6 +607,7 @@ with st.sidebar:
             "直方图均衡（原 enhance_contrast）", value=False)
 
 with st.container(border=True):
+    section("Step 01 · 上传", "上传照片")
     uploaded = st.file_uploader(
         "上传图片", type=["jpg", "jpeg", "png", "bmp", "webp", "tif", "tiff"])
 
@@ -465,9 +615,13 @@ if uploaded is None:
     st.info("请先上传一张照片。")
     st.stop()
 
+median_params = {"method": "median", "kernel_size": median_kernel}
+nlm_params = {"method": "nlm", "h": nlm_h, "h_color": nlm_h_color,
+              "search_window": 21, "kernel_size": 3}
+
 try:
     image, median_preview, nlm_preview = build_denoise_previews(
-        uploaded.getvalue())
+        uploaded.getvalue(), median_params, nlm_params)
 except Exception as exc:
     st.error(f"图片读取失败，请换一张 JPG 或 PNG：{exc}")
     st.stop()
@@ -477,43 +631,45 @@ if not median_preview["success"] or not nlm_preview["success"]:
     st.stop()
 
 if use_denoise:
-    st.subheader("去噪效果对比")
-    c1, c2, c3 = st.columns(3, gap="large")
-    c1.image(image, caption="原图", width="stretch")
-    c2.image(median_preview["image"], caption="中值去噪（去黑白麻点）",
-             width="stretch")
-    c3.image(nlm_preview["image"], caption="非局部均值（平滑彩色颗粒）",
-             width="stretch")
+    section("Step 02 · 去噪对比", "去噪效果对比")
+    with st.container(border=True):
+        c1, c2, c3 = st.columns(3, gap="large")
+        c1.image(image, caption="原图", width="stretch")
+        c2.image(median_preview["image"], caption="中值去噪（去黑白麻点）",
+                 width="stretch")
+        c3.image(nlm_preview["image"], caption="非局部均值（平滑彩色颗粒）",
+                 width="stretch")
     method_diff = np.abs(
         median_preview["image"].astype(np.int16)
         - nlm_preview["image"].astype(np.int16))
-    st.caption(f"两种方法的最大像素差：{int(method_diff.max())}；"
-               "差异越大，说明两种去噪风格区别越明显。")
+    st.markdown(
+        '<div class="pr-note"><b>对比结论</b><p>'
+        f'两种方法的最大像素差：{int(method_diff.max())}；'
+        '差异越大，说明两种去噪风格区别越明显。</p></div>',
+        unsafe_allow_html=True)
 
 current = image.copy()
-logs = []
 
 if use_denoise:
-    chosen = median_preview if method_label == "中值去噪" else nlm_preview
-    logs.append(chosen)
-    current = chosen["image"].copy()
+    # 当前结果统一使用非局部均值输出，等价于自动去噪的效果。
+    current = nlm_preview["image"].copy()
 
 if use_adjust:
     result = adjust.run(current, adjust_params)
-    logs.append(result)
     if not result["success"]:
         st.error(f"调色失败：{result['message']}")
         st.stop()
     current = result["image"]
 
-st.subheader("处理结果")
-left, right = st.columns(2, gap="large")
-with left:
-    st.image(image, caption=f"原图　{image.shape[1]} × {image.shape[0]}",
-             width="stretch")
-with right:
-    st.image(current, caption=f"当前结果　{current.shape[1]} × {current.shape[0]}",
-             width="stretch")
+section("Step 03 · 处理结果", "处理结果")
+with st.container(border=True):
+    left, right = st.columns(2, gap="large")
+    with left:
+        st.image(image, caption=f"原图　{image.shape[1]} × {image.shape[0]}",
+                 width="stretch")
+    with right:
+        st.image(current, caption=f"当前结果　{current.shape[1]} × {current.shape[0]}",
+                 width="stretch")
 
 diff = np.abs(image.astype(np.int16) - current.astype(np.int16))
 max_diff = int(diff.max())
@@ -522,41 +678,17 @@ if max_diff == 0:
 elif max_diff < 8:
     st.info(f"处理后与原图最大像素差仅 {max_diff}，效果非常轻微。真实照片建议换用非局部均值去噪。")
 
-st.divider()
-st.subheader("细节对比（100% 原始像素）")
-h, w = image.shape[:2]
-short_side = min(h, w)
-if short_side > 80:
-    crop_size = st.slider(
-        "局部区域边长（像素）", 80, short_side, min(400, short_side), 10)
-    max_y, max_x = h - crop_size, w - crop_size
-    pos1, pos2 = st.columns(2)
-    cy = pos1.slider("纵向起点", 0, max_y, max_y // 2) if max_y > 0 else 0
-    cx = pos2.slider("横向起点", 0, max_x, max_x // 2) if max_x > 0 else 0
-    crop_before = image[cy:cy + crop_size, cx:cx + crop_size]
-    crop_after = current[cy:cy + crop_size, cx:cx + crop_size]
-    crop_diff = diff[cy:cy + crop_size, cx:cx + crop_size]
-    d1, d2, d3 = st.columns(3, gap="large")
-    d1.image(crop_before, caption="原图局部")
-    d2.image(crop_after, caption="处理后局部")
-    d3.image(np.clip(crop_diff * 4, 0, 255).astype(np.uint8),
-             caption="差异 ×4（越亮变化越大）")
-
 buffer = io.BytesIO()
 Image.fromarray(current).save(buffer, format="PNG")
 st.download_button(
     "下载处理结果", buffer.getvalue(),
     file_name="processed.png", mime="image/png", width="stretch")
 
-with st.expander("处理记录（metadata）", expanded=True):
-    for item in logs:
-        st.json(item["metadata"])
-        st.caption(item["message"])
-
 st.divider()
-st.subheader("局部修复")
+section("Step 04 · 局部修复", "局部修复")
 st.caption("在下面标出破损位置，生成局部修复结果。")
-mask = render_mask_editor(current, "integrated_photo")
+with st.container(border=True):
+    mask = render_mask_editor(current, "integrated_photo")
 
 if mask is not None:
     st.success(f"✅成功获取Mask数组，shape={mask.shape}")

@@ -24,6 +24,45 @@ def estimate_impulse_ratio(image):
     return float(np.mean(diff > 80))
 
 
+def median_remove_impulse(image, kernel, delta=24.0):
+    """只替换明显偏离局部中值的麻点，保留人脸与纹理细节。
+
+    整幅照片直接做中值滤波会连同五官、发丝一起抹平；这里先用中值结果
+    与原始像素比较，仅把差值超过 delta 的黑白麻点或划痕替换掉，
+    未被判定为麻点的像素保持原样。
+    """
+    median = cv2.medianBlur(image, kernel)
+    diff = np.max(np.abs(image.astype(np.int16)
+                         - median.astype(np.int16)), axis=2)
+    spots = diff > delta
+    out = image.copy()
+    out[spots] = median[spots]
+    return out, int(np.count_nonzero(spots))
+
+
+def nlm_preserve_edges(image, h, h_color, template_window, search_window):
+    """在 Lab 空间分别平滑亮度与色度，并对强边缘回掺原图，避免细节糊掉。"""
+    lab = cv2.cvtColor(image, cv2.COLOR_RGB2LAB)
+    lightness, chroma_a, chroma_b = cv2.split(lab)
+    lightness = cv2.fastNlMeansDenoising(
+        lightness, None, h, template_window, search_window)
+    chroma_a = cv2.fastNlMeansDenoising(
+        chroma_a, None, h_color, template_window, search_window)
+    chroma_b = cv2.fastNlMeansDenoising(
+        chroma_b, None, h_color, template_window, search_window)
+    denoised = cv2.cvtColor(
+        cv2.merge((lightness, chroma_a, chroma_b)), cv2.COLOR_LAB2RGB)
+
+    gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
+    edge = cv2.magnitude(
+        cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3),
+        cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3))
+    keep = np.clip((edge - 35.0) / 90.0, 0.0, 0.5)[..., None]
+    blended = (denoised.astype(np.float32) * (1.0 - keep)
+               + image.astype(np.float32) * keep)
+    return np.rint(np.clip(blended, 0, 255)).astype(np.uint8)
+
+
 def run(image, params=None, mask=None):
     start = time.perf_counter()
     try:
@@ -62,8 +101,9 @@ def run(image, params=None, mask=None):
                         "h": round(h, 1), "h_color": round(h_color, 1),
                         "template_window": 7, "search_window": 15}
         elif method == "median":
-            out = cv2.medianBlur(image.copy(), kernel)
-            used = {"method": method, "kernel_size": kernel}
+            out, spots = median_remove_impulse(image.copy(), kernel)
+            used = {"method": method, "kernel_size": kernel,
+                    "mode": "impulse_only", "impulse_pixels": spots}
         elif method == "gaussian":
             sigma = number(params, "sigma", 0.0, 0.0, 3.0)
             out = cv2.GaussianBlur(
@@ -78,11 +118,12 @@ def run(image, params=None, mask=None):
             if (type(search_window) is not int
                     or search_window < 3 or search_window % 2 == 0):
                 raise ValueError("search_window 只能是大于等于 3 的奇数")
-            out = cv2.fastNlMeansDenoisingColored(
-                image.copy(), None, h, h_color, kernel, search_window)
+            out = nlm_preserve_edges(image.copy(), h, h_color,
+                                     kernel, search_window)
             used = {"method": method, "kernel_size": kernel,
                     "h": h, "h_color": h_color,
-                    "search_window": search_window}
+                    "search_window": search_window,
+                    "mode": "lab_edge_aware"}
         return reply(out, "denoise", start, True, "去噪完成",
                      params=used)
     except ValueError as exc:
